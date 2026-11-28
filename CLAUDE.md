@@ -44,3 +44,4 @@ Scripts are published on [GreasyFork](https://greasyfork.org/). To release an up
 - The `==UserScript==` metadata block at the top of each file defines match patterns, permissions, and version. Always preserve this block structure.
 - Chinese-language UI text and comments are used in the Douban scripts; English in the X.com script. Follow the existing language of each script.
 - `GREASYFORK-DESCRIPTION.md` files contain the GreasyFork listing description (separate from `README.md`).
+- `douban-rating-hub/DESIGN.md` is that script's design context (who uses it, how it should feel, what to avoid); read it before UI work on the script.

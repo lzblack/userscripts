@@ -4,7 +4,6 @@ tasks/
 .claude/
 .superpowers/
 .playwright-mcp/
-.impeccable.md
 skills-lock.json
 *.png
 !**/screenshots/*.png
