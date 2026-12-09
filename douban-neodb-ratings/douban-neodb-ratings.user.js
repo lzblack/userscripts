@@ -2,7 +2,7 @@
 // @name         豆瓣条目 NeoDB 评分增强
 // @namespace    https://github.com/lzblack
 // @homepageURL  https://github.com/lzblack/userscripts
-// @version      1.0.7
+// @version      1.0.8
 // @author       lzblack
 // @description  在豆瓣条目页（书籍、电影、音乐、游戏）上添加 NeoDB.social 的评分展示（含条目链接）
 // @match        https://book.douban.com/subject/*
@@ -71,9 +71,13 @@
    * 例如 https://movie.douban.com/subject/1292052/ -> 1292052
    */
   function getDoubanId() {
-    const subjectMatch = location.pathname.match(/\/subject\/(\d+)/);
+    return doubanIdFromPath(location.pathname);
+  }
+
+  function doubanIdFromPath(pathname) {
+    const subjectMatch = pathname.match(/\/subject\/(\d+)/);
     if (subjectMatch) return subjectMatch[1];
-    const gameMatch = location.pathname.match(/\/game\/(\d+)/);
+    const gameMatch = pathname.match(/\/game\/(\d+)/);
     return gameMatch ? gameMatch[1] : null;
   }
 
@@ -648,6 +652,12 @@
         log('Excluded path, abort:', pathname);
         return;
       }
+      // 游戏频道的首页、热门、高分、发现等列表页也落在 /game/* 下，没有条目 id；
+      // 不拦的话会拿列表页的 h1（如「最近热门游戏」）去搜 NeoDB，结果贴到页面底部
+      if (!getDoubanId()) {
+        log('Not an entry page, abort:', pathname);
+        return;
+      }
 
       ensureBaseStyles();
 
@@ -689,6 +699,12 @@
     } catch (e) {
       console.error('[Douban-NeoDB] init error', e);
     }
+  }
+
+  // node 测试导出（在任何 DOM 调用之前 return）
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = { doubanIdFromPath };
+    return;
   }
 
   // 等待页面基本加载完成后再执行
