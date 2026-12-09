@@ -49,6 +49,9 @@ test('搜索 query → q', () => {
 test('首页与频道首页', () => {
   assert.equal(toDesktop('https://m.douban.com/'), 'https://www.douban.com/');
   assert.equal(toDesktop('https://m.douban.com/movie/'), 'https://movie.douban.com/');
+  // 2026-12 豆瓣游戏成了桌面版导航里的频道，首页在 www.douban.com/game/
+  assert.equal(toDesktop('https://m.douban.com/game/'), 'https://www.douban.com/game/');
+  assert.equal(toDesktop('https://m.douban.com/game'), 'https://www.douban.com/game/');
   assert.equal(toDesktop('https://m.douban.com/book'), 'https://book.douban.com/');
   assert.equal(toDesktop('https://m.douban.com/music/'), 'https://music.douban.com/');
 });

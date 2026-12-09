@@ -15,7 +15,7 @@
 | 人物页（含旧的影人链接） | `www.douban.com/personage/…` |
 | 用户主页 | `www.douban.com/people/…` |
 | 搜索 | `www.douban.com/search?q=…` |
-| 首页、电影 / 读书 / 音乐首页 | 对应的桌面首页 |
+| 首页、电影 / 读书 / 音乐 / 游戏首页 | 对应的桌面首页 |
 | 小组、日记、豆列 | `www.douban.com` 下的同一路径 |
 | 豆瓣电影 / 读书 Top250 榜单 | `movie` / `book.douban.com/top250` |
 

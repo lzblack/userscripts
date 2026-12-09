@@ -16,7 +16,7 @@ Google 搜索结果里常出现 `m.douban.com` 移动版链接。本脚本做两
 | `m.douban.com/personage/{id}/` | `www.douban.com/personage/{id}/` | 不会 |
 | `m.douban.com/people/{name}/`（只映射根页） | `www.douban.com/people/{name}/` | 不会 |
 | `m.douban.com/search/?query=…` | `www.douban.com/search?q=…`（移动版的 `type` 丢弃） | 不会 |
-| `m.douban.com/`、`/movie/`、`/book/`、`/music/` | 对应桌面首页 | 不会 |
+| `m.douban.com/`、`/movie/`、`/book/`、`/music/`、`/game/` | 对应桌面首页（游戏是 `www.douban.com/game/`） | 不会 |
 | `m.douban.com/{group,note,doulist}/…` | `www.douban.com/` 下同路径 | 小组首页会 |
 | `m.douban.com/subject_collection/{movie,book}_top250` | `{movie,book}.douban.com/top250` | 不会 |
 
