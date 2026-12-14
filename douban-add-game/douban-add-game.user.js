@@ -3,7 +3,7 @@
 // @namespace    https://github.com/lzblack
 // @homepageURL  https://github.com/lzblack/userscripts
 // @supportURL   https://github.com/lzblack/userscripts/issues
-// @version      1.0.2
+// @version      1.1.0
 // @author       lzblack
 // @description  在 Steam 商店页查豆瓣是否已收录该游戏；未收录则一键跳转「创建游戏条目」、自动回填全字段并注入封面。人工只审核和提交。
 // @match        https://store.steampowered.com/app/*
@@ -418,6 +418,52 @@
   }
 
   /**
+   * 豆瓣游戏条目页右栏「官方商店」里的 Steam 链接 → appid；没有返回 null。
+   * 只认 a.game-related-link，短评、简介里顺手贴的 Steam 链接不算。
+   */
+  function steamAppIdFromGamePage(input) {
+    const tags = str(input).match(/<a\b[^>]*>/g) || [];
+    for (const tag of tags) {
+      if (!/\bclass="[^"]*\bgame-related-link\b[^"]*"/.test(tag)) continue;
+      const m = tag.match(/\bhref="https?:\/\/store\.steampowered\.com\/app\/(\d+)/);
+      if (m) return m[1];
+    }
+    return null;
+  }
+
+  /** 要打开条目页核对 Steam 链接的候选：名字精确命中的排第一，去重后最多三条。 */
+  function verifyCandidates(payload, items) {
+    const uniq = [];
+    const seen = new Set();
+    for (const it of Array.isArray(items) ? items : []) {
+      if (!it || seen.has(it.id)) continue;
+      seen.add(it.id);
+      uniq.push(it);
+    }
+    const exact = uniq.filter((it) => isTitleMatch(it.title, payload));
+    const rest = uniq.filter((it) => !isTitleMatch(it.title, payload));
+    return exact.concat(rest).slice(0, 3);
+  }
+
+  /**
+   * 用候选条目页上的 Steam appid 修正名字查重的结论。
+   * pageAppIds：条目 id → appid（页面没 Steam 链接为 null；没取到的不在表里）。
+   * appid 一致 → hit（by: 'steam'，名字对不上也算）；链到别的 appid → 是另一款游戏，剔除；
+   * 其余照旧按名字判定。
+   */
+  function refineDedup(payload, items, pageAppIds) {
+    const appid = String((payload || {}).appid);
+    const list = Array.isArray(items) ? items : [];
+    const linked = list.find((it) => it && pageAppIds.get(it.id) === appid);
+    if (linked) return { kind: 'hit', item: linked, items: list, by: 'steam' };
+    const kept = list.filter((it) => {
+      const a = it ? pageAppIds.get(it.id) : null;
+      return !(a && a !== appid);
+    });
+    return classifyDedup(payload, kept);
+  }
+
+  /**
    * 纯函数：payload → 豆瓣建条目页的回填计划。字段按「标签文本」标识，
    * DOM 执行器据此定位控件（与 douban-add-book 同构）。
    */
@@ -531,6 +577,7 @@
       normalizeLatin, normalizeCjk, latinSegment, stripOuterBrackets, isTitleMatch, isSearchResultsPage, searchFailureReason,
       mapGenres, mapPlatforms, coverCandidates, parseItemAssets, isSupportedType, isPayloadFresh,
       parseGameSearchResults, buildPayload, classifyDedup, buildFillPlan,
+      steamAppIdFromGamePage, verifyCandidates, refineDedup,
       normLabel, groupControls, detectStep,
       GENRE_MAP, PLATFORM_MAP, DOUBAN_GENRES, FIELD,
     };
@@ -626,27 +673,45 @@
     return parseGameSearchResults(resp.responseText);
   }
 
+  /** 候选条目页上的 Steam appid；页面没有 Steam 链接为 null，没取到为 undefined（不参与判定）。 */
+  async function fetchCandidateSteamAppId(item) {
+    try {
+      const resp = await deps.request(`https://www.douban.com/game/${Number(item.id)}/`);
+      if (resp.status !== 200) return undefined;
+      return steamAppIdFromGamePage(resp.responseText);
+    } catch {
+      return undefined;
+    }
+  }
+
   /**
    * 先按英文名查；命中就收工，没命中才补一次中文名查询。
    * 豆瓣搜索有频率限制（连续请求实测会整页 403），所以常见的「已收录」路径
-   * 只花一次请求。任一次失败即整体 error——绝不把风控当成「没搜到」。
+   * 只花一次搜索。任一次搜索失败即整体 error——绝不把风控当成「没搜到」。
+   * 搜完再逐个打开候选条目页（最多三个，appid 对上即停），用右栏的 Steam 链接核对：
+   * 名字对不上的同款能认出来，同名的另一款游戏会被剔除。条目页取不到不算失败，按名字判定。
    */
   async function dedup(payload) {
     const queries = [...new Set([payload.titleEn, payload.title].filter(Boolean))];
     let items = [];
-    let result = { kind: 'none', items: [] };
     try {
       for (const q of queries) {
         items = items.concat(await searchDouban(q));
-        result = classifyDedup(payload, items);
-        if (result.kind === 'hit') return result;
+        if (classifyDedup(payload, items).kind === 'hit') break;
       }
     } catch (e) {
       const reason = e && e.message ? e.message : String(e);
       console.warn('[douban-add-game] 豆瓣查重失败：', reason);
       return { kind: 'error', reason };
     }
-    return result;
+    const pageAppIds = new Map();
+    for (const it of verifyCandidates(payload, items)) {
+      const appid = await fetchCandidateSteamAppId(it);
+      if (appid === undefined) continue;
+      pageAppIds.set(it.id, appid);
+      if (appid === String(payload.appid)) break;
+    }
+    return refineDedup(payload, items, pageAppIds);
   }
 
   // ============================================================
@@ -757,7 +822,10 @@
       const why = result && result.reason ? ` title="${escapeHtml(result.reason)}"` : '';
       return `<b style="color:${C.bad}"${why}>豆瓣 · 查重失败</b> <a href="${SEARCH_BASE}${q}" target="_blank" rel="noopener" style="${LINK_STYLE}">手动搜索 →</a>`;
     }
-    if (state === 'hit') return `${tag(C.ok, '豆瓣 · 已收录')} ${itemLink(result.item)}`;
+    if (state === 'hit') {
+      const how = result.by === 'steam' ? ` <span style="color:${C.muted}">（条目页链接的就是这款 Steam 游戏）</span>` : '';
+      return `${tag(C.ok, '豆瓣 · 已收录')} ${itemLink(result.item)}${how}`;
+    }
     if (state === 'maybe') {
       return `${tag(C.warn, '豆瓣 · 名字相近')} ${result.items.map(itemLink).join('　')}`;
     }

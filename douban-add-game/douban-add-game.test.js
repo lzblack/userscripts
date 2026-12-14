@@ -25,6 +25,9 @@ const {
   parseGameSearchResults,
   buildPayload,
   classifyDedup,
+  steamAppIdFromGamePage,
+  verifyCandidates,
+  refineDedup,
   buildFillPlan,
   groupControls,
   detectStep,
@@ -424,6 +427,58 @@ test('classifyDedup: 续作能命中已有条目，不退成 maybe', () => {
   const r = classifyDedup(sequel, parseGameSearchResults(SEARCH_HTML));
   assert.equal(r.kind, 'hit');
   assert.equal(r.item.id, 36185144);
+});
+
+// ── 条目页 Steam 链接核对 ────────────────────────────────────────────────────
+const GAME_LINKS_HTML = fs.readFileSync(path.join(__dirname, 'fixture-game-links.html'), 'utf8');
+
+test('steamAppIdFromGamePage: 从条目页右栏外链读出 Steam appid', () => {
+  assert.equal(steamAppIdFromGamePage(GAME_LINKS_HTML), '1145360');
+});
+
+test('steamAppIdFromGamePage: 没有 Steam 链接 → null；正文里提到的 Steam 链接不算', () => {
+  assert.equal(steamAppIdFromGamePage('<div class="game-related-links"><a class="game-related-link" href="https://ec.nintendo.com/HK/zh/titles/1">Nintendo</a></div>'), null);
+  assert.equal(steamAppIdFromGamePage('<div class="review">见 https://store.steampowered.com/app/620/ <a href="https://store.steampowered.com/app/620/">x</a></div>'), null);
+  assert.equal(steamAppIdFromGamePage(''), null);
+});
+
+test('verifyCandidates: 名字精确命中的排第一，最多三条', () => {
+  const p = build(HADES_ZH, HADES_EN, 1145360);
+  const items = parseGameSearchResults(SEARCH_HTML);
+  const ids = verifyCandidates(p, [...items].reverse()).map((it) => it.id);
+  assert.equal(ids[0], 30397999);
+  assert.equal(ids.length, 3);
+});
+
+test('refineDedup: 候选页的 Steam appid 一致 → hit，即使名字对不上', () => {
+  const p = build({ ...HADES_ZH, name: 'Hades Deluxe' }, { ...HADES_EN, name: 'Hades Deluxe' }, 1145360);
+  const items = parseGameSearchResults(SEARCH_HTML);
+  const r = refineDedup(p, items, new Map([[30397999, '1145360']]));
+  assert.equal(r.kind, 'hit');
+  assert.equal(r.item.id, 30397999);
+  assert.equal(r.by, 'steam');
+});
+
+test('refineDedup: 名字精确命中但页面链到别的 appid → 不算已收录', () => {
+  const p = build(HADES_ZH, HADES_EN, 999999);
+  const items = parseGameSearchResults(SEARCH_HTML);
+  const r = refineDedup(p, items, new Map([[30397999, '1145360']]));
+  assert.notEqual(r.kind, 'hit');
+  assert.ok(r.items.every((it) => it.id !== 30397999));
+});
+
+test('refineDedup: 页面没有 Steam 链接或没取到 → 按名字判定，与原来一致', () => {
+  const p = build(HADES_ZH, HADES_EN, 1145360);
+  const items = parseGameSearchResults(SEARCH_HTML);
+  assert.deepEqual(refineDedup(p, items, new Map([[30397999, null]])), classifyDedup(p, items));
+  assert.deepEqual(refineDedup(p, items, new Map()), classifyDedup(p, items));
+});
+
+test('refineDedup: 候选全都链到别的游戏 → none', () => {
+  const p = build({ ...HADES_ZH, name: 'Bastion' }, { ...HADES_EN, name: 'Bastion' }, 107100);
+  const items = parseGameSearchResults(SEARCH_HTML);
+  const map = new Map(items.map((it) => [it.id, '1']));
+  assert.deepEqual(refineDedup(p, items, map), { kind: 'none', items: [] });
 });
 
 // ── isSearchResultsPage ─────────────────────────────────────────────────────
