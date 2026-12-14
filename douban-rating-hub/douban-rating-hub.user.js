@@ -362,6 +362,24 @@
   }
 
   /**
+   * Steam appreviewhistogram 响应 → 全部评测的好评数、总数、好评率；没有评测或响应不对返回 null。
+   * @returns {{ positive: number, total: number, pct: number }|null}
+   */
+  function steamTotalsFromHistogram(data) {
+    const rollups = data && data.success === 1 && data.results && data.results.rollups;
+    if (!Array.isArray(rollups)) return null;
+    let positive = 0;
+    let negative = 0;
+    rollups.forEach(function (m) {
+      positive += Number(m.recommendations_up || 0);
+      negative += Number(m.recommendations_down || 0);
+    });
+    const total = positive + negative;
+    if (!(total > 0)) return null;
+    return { positive: positive, total: total, pct: Math.round(positive / total * 100) };
+  }
+
+  /**
    * 豆瓣游戏条目页右栏「官方商店 / 参考链接」里的外站链接 → 精确的外站 id。
    * 有就不必按标题搜索（标题搜索对 DLC、改过名的版本常搜不到或取错）。
    * @param {string[]} hrefs
@@ -2986,25 +3004,20 @@
           const storeUrl = 'https://store.steampowered.com/app/' + appId + '/';
 
           // Fetch review summary
-          const reviewUrl = 'https://store.steampowered.com/appreviews/' + appId + '?json=1&language=all&purchase_type=all&num_per_page=0';
+          // appreviews?json=1 自 2026-12 起一律 302 回商店首页；按月直方图仍可用，加总即全部语言的评测
+          const reviewUrl = 'https://store.steampowered.com/appreviewhistogram/' + appId + '?l=english&review_score_preference=0';
           deps.request(reviewUrl).then(function (reviewResp) {
             if (reviewResp.status !== 200) {
               resolve({ steam: { channelKey: 'steam', status: 'no_rating', url: storeUrl } });
               return;
             }
-            const reviewData = JSON.parse(reviewResp.responseText);
-            const summary = reviewData.query_summary;
-            if (!summary || summary.total_reviews === 0) {
+            const totals = steamTotalsFromHistogram(JSON.parse(reviewResp.responseText));
+            if (!totals) {
               resolve({ steam: { channelKey: 'steam', status: 'no_rating', url: storeUrl } });
               return;
             }
-
-            // Calculate positive percentage
-            const positive = summary.total_positive || 0;
-            const total = summary.total_reviews || 0;
-            const pct = Math.round(positive / total * 100);
-            // review_score_desc: "Overwhelmingly Positive", "Very Positive", "Positive", "Mostly Positive", "Mixed", etc.
-            const desc = summary.review_score_desc || '';
+            const pct = totals.pct;
+            const total = totals.total;
 
             resolve({
               steam: {
@@ -3791,6 +3804,6 @@
 
   // Node 测试钩子：仅导出纯决策函数供单测，绝不触发任何浏览器初始化
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { gameExternalIds, normalizeTitle, yearWithinOne, pickByYearThenTitle, extractRtDetailYear, extractRtScores, computeRtCandidateYear, earliestReleaseYear, fetchSearchDetail, absolutizeUrl };
+    module.exports = { gameExternalIds, steamTotalsFromHistogram, normalizeTitle, yearWithinOne, pickByYearThenTitle, extractRtDetailYear, extractRtScores, computeRtCandidateYear, earliestReleaseYear, fetchSearchDetail, absolutizeUrl };
   }
 })();
