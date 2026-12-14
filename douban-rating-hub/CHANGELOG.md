@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-14
+
+### Changed
+- **游戏的 Steam 与 Metacritic 改用条目页右栏的外站链接精确定位**：豆瓣游戏条目页的「官方商店 / 参考链接」里带了 Steam 商店页与 Metacritic 页面链接，有就直接取 appId / slug，标为精确匹配；没有才退回原来的标题搜索。原来的标题搜索在名字对不上时取 Steam 搜索第一条（可能是别的游戏或原声带），DLC 这类长名字常常搜不到（[巫师3 血与酒](https://www.douban.com/game/26682759/) Steam、Metacritic 都显示未找到）。Metacritic 链接命中但暂无评分时停在「暂无评分」，不再按标题搜，避免搜到别的游戏。Steam、Metacritic 两个来源的缓存版本号各加一，旧的模糊匹配结果会重新取。
+
 ## [1.1.9] - 2026-05-28
 
 ### Fixed

@@ -4,7 +4,7 @@
 // @namespace    https://github.com/lzblack
 // @homepageURL  https://github.com/lzblack/userscripts
 // @supportURL   https://github.com/lzblack/userscripts/issues
-// @version      1.1.9
+// @version      1.2.0
 // @description  豆瓣全品类（电影、剧集、图书、音乐、游戏、播客）评分聚合 — IMDB、烂番茄、Letterboxd、Goodreads、Trakt 等 17 个平台；在 title 上方显示外部权威榜单胶囊
 // @match        https://book.douban.com/subject/*
 // @match        https://movie.douban.com/subject/*
@@ -362,6 +362,30 @@
   }
 
   /**
+   * 豆瓣游戏条目页右栏「官方商店 / 参考链接」里的外站链接 → 精确的外站 id。
+   * 有就不必按标题搜索（标题搜索对 DLC、改过名的版本常搜不到或取错）。
+   * @param {string[]} hrefs
+   * @returns {{ steamAppId: string|null, metacriticSlug: string|null }}
+   */
+  function gameExternalIds(hrefs) {
+    let steamAppId = null;
+    let metacriticSlug = null;
+    hrefs.forEach(function (href) {
+      let u;
+      try { u = new URL(href); } catch (e) { return; }
+      const host = u.hostname.replace(/^www\./, '');
+      if (!steamAppId && host === 'store.steampowered.com') {
+        const m = u.pathname.match(/^\/app\/(\d+)(?:\/|$)/);
+        if (m) steamAppId = m[1];
+      } else if (!metacriticSlug && host === 'metacritic.com') {
+        const m = u.pathname.match(/^\/game\/([a-z0-9-]+)(?:\/|$)/);
+        if (m) metacriticSlug = m[1];
+      }
+    });
+    return { steamAppId: steamAppId, metacriticSlug: metacriticSlug };
+  }
+
+  /**
    * 读取豆瓣条目页 DOM，返回统一的元信息对象（ItemMeta）。
    *
    * @returns {{
@@ -536,6 +560,11 @@
       }
     }
 
+    // 游戏：右栏外站链接给出的精确 id
+    const gameIds = type === 'game'
+      ? gameExternalIds(Array.from(document.querySelectorAll('.game-related-links a[href]')).map(function (a) { return a.href; }))
+      : { steamAppId: null, metacriticSlug: null };
+
     return {
       type,
       doubanId,
@@ -547,6 +576,8 @@
       imdbId,
       year,
       genres,
+      steamAppId: gameIds.steamAppId,
+      metacriticSlug: gameIds.metacriticSlug,
     };
   }
 
@@ -1819,7 +1850,7 @@
 
   // --- Metacritic ---
   sources.push({
-    key: 'metacritic', label: 'Metacritic', version: 9,
+    key: 'metacritic', label: 'Metacritic', version: 10,
     types: ['movie', 'game'], requiredConfig: null,
     channels: [{ channelKey: 'metacritic', label: 'Metacritic', icon: 'https://www.metacritic.com/favicon.ico' }],
     fetch: function (meta, deps) {
@@ -1846,8 +1877,6 @@
           }
           resolve({ metacritic: { channelKey: 'metacritic', status: 'no_match', url: searchUrl } });
         }
-        // 标题无拉丁字母（纯 CJK）→ Metacritic 无法匹配
-        if (titleCandidates.length === 0) { noMatchFinal(); return; }
 
         function slugify(t) {
           return t.replace(/&/g, 'and').toLowerCase().replace(/[^a-z0-9\s]/g, '').trim()
@@ -1881,7 +1910,7 @@
                   channelKey: 'metacritic', status: 'success',
                   score: score, scoreMax: 100, displayValue: score + '/100',
                   count: reviewCount, countText: reviewCount ? reviewCount.toLocaleString() : null,
-                  url: pageUrl, matchedBy: matchedBy, matchConfidence: 'fuzzy', externalId: foundSlug,
+                  url: pageUrl, matchedBy: matchedBy, matchConfidence: matchedBy === 'douban_link' ? 'exact' : 'fuzzy', externalId: foundSlug,
                 },
               });
             } catch (e) { onFail(); }
@@ -1952,7 +1981,22 @@
           tryHtml(0);
         }
 
-        trySlugs(0);
+        function startTitleSearch() {
+          // 标题无拉丁字母（纯 CJK）→ Metacritic 无法匹配
+          if (titleCandidates.length === 0) { noMatchFinal(); return; }
+          trySlugs(0);
+        }
+
+        // 游戏条目页右栏有 Metacritic 链接：先取这个 slug（不做年份守卫，链接本身就是精确的）。
+        // 取到但暂无评分就停在 no_rating，不再按标题搜（否则可能搜到别的游戏的分）；
+        // 请求失败（slug 失效等）才退回标题搜索。
+        if (meta.type === 'game' && meta.metacriticSlug) {
+          fetchSlug('games', 'game', meta.metacriticSlug, 'douban_link', false, function () {
+            if (pendingNoRating) noMatchFinal(); else startTitleSearch();
+          });
+        } else {
+          startTitleSearch();
+        }
       });
     },
   });
@@ -2900,7 +2944,7 @@
   sources.push({
     key: 'steam',
     label: 'Steam',
-    version: 2,
+    version: 3,
     types: ['game'],
     requiredConfig: null,
     channels: [{ channelKey: 'steam', label: 'Steam', icon: 'https://store.steampowered.com/favicon.ico' }],
@@ -2913,6 +2957,9 @@
         function noMatch() {
           resolve({ steam: { channelKey: 'steam', status: 'no_match', url: 'https://store.steampowered.com/search/?term=' + encodeURIComponent(meta.title || '') } });
         }
+
+        // 条目页右栏有 Steam 链接：直接用它的 appId，不搜索
+        if (meta.steamAppId) { fetchReviews(meta.steamAppId, 'douban_link', 'exact'); return; }
 
         deps.request(searchUrl).then(function (resp) {
           if (resp.status !== 200) { noMatch(); return; }
@@ -2932,7 +2979,10 @@
           // Fallback to first result if no exact match
           if (!bestItem) bestItem = data.items[0];
 
-          const appId = bestItem.id;
+          fetchReviews(bestItem.id, normalize(bestItem.name) === queryNorm ? 'title' : 'search_first', 'fuzzy');
+        }).catch(function () { noMatch(); });
+
+        function fetchReviews(appId, matchedBy, matchConfidence) {
           const storeUrl = 'https://store.steampowered.com/app/' + appId + '/';
 
           // Fetch review summary
@@ -2966,15 +3016,15 @@
                 count: total,
                 countText: total.toLocaleString(),
                 url: storeUrl,
-                matchedBy: normalize(bestItem.name) === queryNorm ? 'title' : 'search_first',
-                matchConfidence: 'fuzzy',
+                matchedBy: matchedBy,
+                matchConfidence: matchConfidence,
                 externalId: String(appId),
               },
             });
           }).catch(function () {
             resolve({ steam: { channelKey: 'steam', status: 'no_rating', url: storeUrl } });
           });
-        }).catch(function () { noMatch(); });
+        }
       });
     },
   });
@@ -3741,6 +3791,6 @@
 
   // Node 测试钩子：仅导出纯决策函数供单测，绝不触发任何浏览器初始化
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { normalizeTitle, yearWithinOne, pickByYearThenTitle, extractRtDetailYear, extractRtScores, computeRtCandidateYear, earliestReleaseYear, fetchSearchDetail, absolutizeUrl };
+    module.exports = { gameExternalIds, normalizeTitle, yearWithinOne, pickByYearThenTitle, extractRtDetailYear, extractRtScores, computeRtCandidateYear, earliestReleaseYear, fetchSearchDetail, absolutizeUrl };
   }
 })();
