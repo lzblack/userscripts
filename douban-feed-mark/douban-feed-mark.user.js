@@ -2,14 +2,19 @@
 // @name         豆瓣广播：这个我标过
 // @namespace    https://github.com/lzblack
 // @homepageURL  https://github.com/lzblack/userscripts
-// @version      1.4.2
+// @version      1.5.0
 // @author       lzblack
-// @description  在豆瓣广播流（首页 + 成员 statuses 页）和豆列页中，显示你对书影音游戏条目的标记状态和评分
+// @description  在豆瓣广播流（首页 + 成员 statuses 页）、豆列页和游戏频道列表页中，显示你对书影音游戏条目的标记状态和评分
 // @match        https://www.douban.com/
 // @match        https://www.douban.com/?*
 // @match        https://www.douban.com/people/*/statuses
 // @match        https://www.douban.com/people/*/statuses?*
 // @match        https://www.douban.com/doulist/*
+// @match        https://www.douban.com/game/
+// @match        https://www.douban.com/game/?*
+// @match        https://www.douban.com/game/hot*
+// @match        https://www.douban.com/game/highscore*
+// @match        https://www.douban.com/game/explore*
 // @icon         https://img3.doubanio.com/favicon.ico
 // @icon64       https://img3.doubanio.com/favicon.ico
 // @grant        GM_getValue
@@ -60,17 +65,24 @@
     '游戏': 'game',
   };
 
+  // 游戏频道（2026-12 上线）的首页、热门、高分、发现四个列表页；条目页和 /game/create 不算
+  function isGameListPath(pathname) {
+    return /^\/game\/(?:(?:hot|highscore|explore)\/?)?$/.test(pathname);
+  }
+
   // ── node 测试导出（在任何 GM_/location 调用之前 return） ──────────────────
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       getCategoryFromUrl, getCategoryFromItem, getSubjectId,
       cacheKey, interestUrl, parseIlmenInterest, classifyInterestResponse,
+      isGameListPath,
     };
     return;
   }
 
   // 覆盖 @match 下的所有 /doulist/ 路径（含 /doulist/ 索引页），否则会退回全页扫描
   const IS_DOULIST = location.pathname.startsWith('/doulist/');
+  const IS_GAME_LIST = isGameListPath(location.pathname);
 
   const DISPLAY_MODE_KEY = 'dfm:displayMode';
 
@@ -376,6 +388,11 @@
 
   // 印章的落点：广播流是卡片内容区，豆列是条目的书影音信息块（封面 + 标题 + 简介）
   function findStampHost(link) {
+    if (IS_GAME_LIST) {
+      // 盖在同一张卡片的封面上：首页 / 热门 / 高分是 a.game-home-cover，发现页是 a.game-poster
+      const card = link.closest('li');
+      return card ? card.querySelector('a.game-home-cover, a.game-poster') : null;
+    }
     const doulistItem = link.closest('.doulist-item');
     if (doulistItem) return doulistItem.querySelector('.doulist-subject');
     const card = link.closest('.block-subject');
@@ -461,12 +478,26 @@
     return targets;
   }
 
+  // 游戏频道列表页：只取卡片标题链接，避开顶栏导航、豆列、话题等链接
+  function collectGameListTargets() {
+    const targets = [];
+    for (const link of document.querySelectorAll('a.game-home-title[href], .game-title a[href]')) {
+      if (link.dataset.dfmDone) continue;
+      const id = getSubjectId(link.href);
+      if (!id || getCategoryFromUrl(link.href) !== 'game') continue;
+      targets.push({ link, id, category: 'game' });
+    }
+    return targets;
+  }
+
   // 只在内存里、只管当前页：未登录时每次 scan 都重试只会换来一串 403。
   // 不写存储，登录后刷新页面就恢复。
   let loggedOut = false;
 
   function scan() {
-    const targets = IS_DOULIST ? collectDoulistTargets() : collectFeedTargets();
+    const targets = IS_DOULIST ? collectDoulistTargets()
+      : IS_GAME_LIST ? collectGameListTargets()
+      : collectFeedTargets();
     const subjectMap = new Map();
 
     // 按 category:id 去重——游戏和书影音是两套 id 编号，同一个数字可能各指一个条目

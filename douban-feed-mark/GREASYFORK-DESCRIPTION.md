@@ -1,6 +1,6 @@
 ## 功能说明
 
-在豆瓣广播流（首页 + 成员 statuses 广播页）中，当好友分享了书影音游戏条目时，自动显示你自己对该条目的标记状态和评分。豆列页同样支持——刷别人的书单／片单时，标过的条目会直接盖上印章。
+在豆瓣广播流（首页 + 成员 statuses 广播页）中，当好友分享了书影音游戏条目时，自动显示你自己对该条目的标记状态和评分。豆列页同样支持——刷别人的书单／片单时，标过的条目会直接盖上印章。豆瓣游戏频道的首页、热门、高分、发现页也支持，玩过、想玩的游戏封面上会盖印章。
 
 ## 两种显示模式
 
@@ -35,7 +35,7 @@
 
 ## 权限与隐私
 
-- 仅匹配 `https://www.douban.com/` 首页、`https://www.douban.com/people/*/statuses` 广播页和 `https://www.douban.com/doulist/*` 豆列页，不会在其它页面注入
+- 仅匹配 `https://www.douban.com/` 首页、`https://www.douban.com/people/*/statuses` 广播页、`https://www.douban.com/doulist/*` 豆列页，以及游戏频道的 `/game/`、`/game/hot`、`/game/highscore`、`/game/explore` 四个列表页，不会在其它页面注入（游戏条目页不注入）
 - 通过豆瓣内部接口读取你自己的标记状态，不会执行任何写操作
 - 缓存数据存储在本地（Tampermonkey 存储），不会发送到任何外部服务
 

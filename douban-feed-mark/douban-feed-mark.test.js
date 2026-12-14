@@ -10,6 +10,7 @@ const {
   interestUrl,
   parseIlmenInterest,
   classifyInterestResponse,
+  isGameListPath,
 } = require('./douban-feed-mark.user.js');
 
 // .abstract 的最小替身：getCategoryFromItem 只读 querySelector('.abstract').textContent
@@ -233,3 +234,16 @@ test('classifyInterestResponse: 认不出的类别 → 失败', () => {
 
 // 书影音的状态/评分提取（parseSubjectInterest）依赖 DOMParser，node 里没有，
 // 只在浏览器里手测；结构校验在上面的 classifyInterestResponse 里。
+
+// ── 游戏频道列表页（2026-12 上线：首页 / 热门 / 高分 / 发现） ──────────────────
+test('isGameListPath：游戏频道的四个列表页', () => {
+  for (const p of ['/game/', '/game/hot', '/game/hot/', '/game/highscore', '/game/explore', '/game/explore/']) {
+    assert.equal(isGameListPath(p), true, p);
+  }
+});
+
+test('isGameListPath：条目页、条目子页、建条目页都不是', () => {
+  for (const p of ['/game/26817171/', '/game/26817171/comments', '/game/create', '/game', '/', '/doulist/1/', '/game/hotness']) {
+    assert.equal(isGameListPath(p), false, p);
+  }
+});
