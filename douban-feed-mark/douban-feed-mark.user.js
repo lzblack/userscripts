@@ -2,7 +2,7 @@
 // @name         豆瓣广播：这个我标过
 // @namespace    https://github.com/lzblack
 // @homepageURL  https://github.com/lzblack/userscripts
-// @version      1.6.0
+// @version      1.6.1
 // @author       lzblack
 // @description  在豆瓣广播流（首页 + 成员 statuses 页）、豆列页、榜单页和游戏频道列表页中，显示你对书影音游戏条目的标记状态和评分
 // @match        https://www.douban.com/
@@ -401,9 +401,8 @@
       return card ? card.querySelector('a.game-home-cover, a.game-poster') : null;
     }
     if (IS_COLLECTION) {
-      // 榜单页的封面 a.collection-pic 是 flex 子项（已块级化），印章盖在封面上
-      const item = link.closest('li.collection-item');
-      return item ? item.querySelector('a.collection-pic') : null;
+      // 盖在整行条目的右下角：右侧是留白，半透明印章盖在花封面上看不清
+      return link.closest('li.collection-item');
     }
     const doulistItem = link.closest('.doulist-item');
     if (doulistItem) return doulistItem.querySelector('.doulist-subject');
