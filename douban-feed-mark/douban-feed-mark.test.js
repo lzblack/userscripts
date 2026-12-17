@@ -11,6 +11,7 @@ const {
   parseIlmenInterest,
   classifyInterestResponse,
   isGameListPath,
+  isSubjectCollectionPath,
 } = require('./douban-feed-mark.user.js');
 
 // .abstract 的最小替身：getCategoryFromItem 只读 querySelector('.abstract').textContent
@@ -245,5 +246,17 @@ test('isGameListPath：游戏频道的四个列表页', () => {
 test('isGameListPath：条目页、条目子页、建条目页都不是', () => {
   for (const p of ['/game/26817171/', '/game/26817171/comments', '/game/create', '/game', '/', '/doulist/1/', '/game/hotness']) {
     assert.equal(isGameListPath(p), false, p);
+  }
+});
+
+test('isSubjectCollectionPath：榜单页（含翻页 query 之外的路径部分）', () => {
+  for (const p of ['/subject_collection/ECUFF3DJA/', '/subject_collection/ECUFF3DJA', '/subject_collection/movie_top250/']) {
+    assert.equal(isSubjectCollectionPath(p), true, p);
+  }
+});
+
+test('isSubjectCollectionPath：其他页面都不是', () => {
+  for (const p of ['/subject_collection/', '/subject_collection', '/subject/1007305/', '/doulist/1/', '/', '/subject_collection/ECUFF3DJA/x']) {
+    assert.equal(isSubjectCollectionPath(p), false, p);
   }
 });

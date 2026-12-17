@@ -2,9 +2,9 @@
 // @name         豆瓣广播：这个我标过
 // @namespace    https://github.com/lzblack
 // @homepageURL  https://github.com/lzblack/userscripts
-// @version      1.5.0
+// @version      1.6.0
 // @author       lzblack
-// @description  在豆瓣广播流（首页 + 成员 statuses 页）、豆列页和游戏频道列表页中，显示你对书影音游戏条目的标记状态和评分
+// @description  在豆瓣广播流（首页 + 成员 statuses 页）、豆列页、榜单页和游戏频道列表页中，显示你对书影音游戏条目的标记状态和评分
 // @match        https://www.douban.com/
 // @match        https://www.douban.com/?*
 // @match        https://www.douban.com/people/*/statuses
@@ -15,6 +15,7 @@
 // @match        https://www.douban.com/game/hot*
 // @match        https://www.douban.com/game/highscore*
 // @match        https://www.douban.com/game/explore*
+// @match        https://www.douban.com/subject_collection/*
 // @icon         https://img3.doubanio.com/favicon.ico
 // @icon64       https://img3.doubanio.com/favicon.ico
 // @grant        GM_getValue
@@ -70,12 +71,17 @@
     return /^\/game\/(?:(?:hot|highscore|explore)\/?)?$/.test(pathname);
   }
 
+  // 豆瓣榜单页（/subject_collection/{key}/，年度榜单等）；条目由页面脚本从 Rexxar 拉取后渲染
+  function isSubjectCollectionPath(pathname) {
+    return /^\/subject_collection\/\w+\/?$/.test(pathname);
+  }
+
   // ── node 测试导出（在任何 GM_/location 调用之前 return） ──────────────────
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       getCategoryFromUrl, getCategoryFromItem, getSubjectId,
       cacheKey, interestUrl, parseIlmenInterest, classifyInterestResponse,
-      isGameListPath,
+      isGameListPath, isSubjectCollectionPath,
     };
     return;
   }
@@ -83,6 +89,7 @@
   // 覆盖 @match 下的所有 /doulist/ 路径（含 /doulist/ 索引页），否则会退回全页扫描
   const IS_DOULIST = location.pathname.startsWith('/doulist/');
   const IS_GAME_LIST = isGameListPath(location.pathname);
+  const IS_COLLECTION = isSubjectCollectionPath(location.pathname);
 
   const DISPLAY_MODE_KEY = 'dfm:displayMode';
 
@@ -393,6 +400,11 @@
       const card = link.closest('li');
       return card ? card.querySelector('a.game-home-cover, a.game-poster') : null;
     }
+    if (IS_COLLECTION) {
+      // 榜单页的封面 a.collection-pic 是 flex 子项（已块级化），印章盖在封面上
+      const item = link.closest('li.collection-item');
+      return item ? item.querySelector('a.collection-pic') : null;
+    }
     const doulistItem = link.closest('.doulist-item');
     if (doulistItem) return doulistItem.querySelector('.doulist-subject');
     const card = link.closest('.block-subject');
@@ -490,6 +502,20 @@
     return targets;
   }
 
+  // 榜单页：只取条目标题链接（li.collection-item h3 a），避开侧栏「相关榜单」。
+  // 链接带子域，类别从 URL 读；舞台剧、播客等映射不到的类别跳过。
+  function collectCollectionTargets() {
+    const targets = [];
+    for (const link of document.querySelectorAll('li.collection-item h3 a[href]')) {
+      if (link.dataset.dfmDone) continue;
+      const id = getSubjectId(link.href);
+      const category = getCategoryFromUrl(link.href);
+      if (!id || !category) continue;
+      targets.push({ link, id, category });
+    }
+    return targets;
+  }
+
   // 只在内存里、只管当前页：未登录时每次 scan 都重试只会换来一串 403。
   // 不写存储，登录后刷新页面就恢复。
   let loggedOut = false;
@@ -497,6 +523,7 @@
   function scan() {
     const targets = IS_DOULIST ? collectDoulistTargets()
       : IS_GAME_LIST ? collectGameListTargets()
+      : IS_COLLECTION ? collectCollectionTargets()
       : collectFeedTargets();
     const subjectMap = new Map();
 
